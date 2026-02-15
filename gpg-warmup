@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! printf 'warmup\n' | gpg --clearsign >/dev/null 2>&1; then
+  echo "❌ Failed to warm up GPG cache (check pinentry / TTY)" >&2
+  exit 1
+fi
+
+echo "✅ GPG cache warmed up"
