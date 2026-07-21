@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""
+폴더(및 하위 폴더)의 파일·디렉터리 이름을 NFD → NFC로 변환한다.
+
+macOS는 한글 파일명을 자모 분리된 형태(NFD)로 저장하는 경우가 많은데,
+이를 결합된 형태(NFC)로 바꿔준다.
+
+사용법:
+    python3 nfd_to_nfc.py <대상_폴더>            # 실제 변환
+    python3 nfd_to_nfc.py <대상_폴더> --dry-run  # 변경될 항목만 미리보기
+"""
+
+import argparse
+import os
+import sys
+import unicodedata
+
+
+def rename_nfd_to_nfc(root: str, dry_run: bool = False) -> int:
+    """root 아래 모든 파일/폴더 이름을 NFC로 정규화. 변경된 개수를 반환."""
+    changed = 0
+
+    # topdown=False: 하위 항목부터 처리해야 상위 폴더 이름을 바꿔도
+    # 하위 경로가 깨지지 않는다.
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+        # 실제 디렉터리 엔트리 목록(저장된 그대로). APFS는 정규화 비구분이라
+        # os.path.exists로는 NFD/NFC를 구분 못 하므로 엔트리 비교로 충돌을 판정.
+        entries = set(os.listdir(dirpath))
+
+        for name in dirnames + filenames:
+            nfc_name = unicodedata.normalize("NFC", name)
+            if nfc_name == name:
+                continue  # 이미 NFC면 건너뜀
+
+            src = os.path.join(dirpath, name)
+            dst = os.path.join(dirpath, nfc_name)
+
+            # NFC 버전이 NFD와 "별도 엔트리"로 실제 존재할 때만 진짜 충돌.
+            if nfc_name in entries:
+                print(f"[건너뜀] NFC 버전이 별도로 존재: {dst}", file=sys.stderr)
+                continue
+
+            print(f"{'[미리보기] ' if dry_run else ''}{src}  ->  {nfc_name}")
+            if not dry_run:
+                os.rename(src, dst)
+            changed += 1
+
+    return changed
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="폴더 및 하위 폴더의 파일명을 NFD에서 NFC로 변환"
+    )
+    parser.add_argument("target", help="대상 폴더 경로")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="실제로 바꾸지 않고 변경될 항목만 출력",
+    )
+    args = parser.parse_args()
+
+    if not os.path.isdir(args.target):
+        print(f"오류: 폴더가 아닙니다: {args.target}", file=sys.stderr)
+        sys.exit(1)
+
+    count = rename_nfd_to_nfc(args.target, dry_run=args.dry_run)
+
+    if args.dry_run:
+        print(f"\n변경 예정: {count}개")
+    else:
+        print(f"\n완료: {count}개 이름 변경")
+
+
+if __name__ == "__main__":
+    main()
